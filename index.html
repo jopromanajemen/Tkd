@@ -3215,11 +3215,11 @@ function kyNumberForm(id){
       {key:'maxHeight', label:'Tinggi Maksimal (cm) — opsional', type:'number', showIf:'fixed'},
       {key:'beltMin', label:'Sabuk Minimal Peserta', type:'select', options:[{value:'any',label:'Semua sabuk'}].concat(BELT_DEFS.map((b,i)=>({value:String(i),label:'Minimal '+b})))},
       {key:'maxParticipants', label:'Batas Peserta per Bagan', type:'number', min:2, max:64},
-      {key:'thirdPlace', label:'Penentuan Juara Ketiga', type:'select', options:[
-        {value:'match',label:'Perebutan Juara 3 — pemenang Juara 3, yang kalah Juara 3 Bersama'},
-        {value:'both',label:'Tanpa perebutan — dua kalah semifinal langsung Perunggu'},
-        {value:'none',label:'Tidak ada perebutan juara 3'}],
-        hint:'Kelas Prestasi/Profesional & Semi Prestasi: Juara 1 Emas, Juara 2 Perak, Juara 3 Perunggu, dan Juara 3 Bersama juga Perunggu (total 2 perunggu per nomor).'},
+      {key:'thirdPlace', label:'Penentuan Juara Ketiga (berlaku kelas Pemula)', type:'select', options:[
+        {value:'match',label:'Perebutan Juara 3 — pemenang dapat Perunggu'},
+        {value:'both',label:'Dua kalah semifinal langsung Perunggu'},
+        {value:'none',label:'Tanpa juara 3'}],
+        hint:'Kelas Prestasi/Profesional & Semi Prestasi OTOMATIS tanpa perebutan juara 3: dua kalah semifinal langsung mendapat Perunggu (Juara 3 & Juara 3 Bersama) — 1 Emas, 1 Perak, 2 Perunggu per nomor.'},
       {key:'active', label:'Aktifkan Kelas', type:'checkbox'}
     ],
     submitText:'Simpan',
@@ -3644,6 +3644,11 @@ function buildElimBracket(participants, opts){
     cur=slots.map(r=>r<=n?ordered[r-1].id:null);
     round=0;
   }
+  if(opts.flatFinals){
+    /* PEMULA — langsung final setiap partai: pemenang Emas, yang kalah Perak,
+       tanpa babak lanjutan & tanpa perunggu. Setiap partai = satu final. */
+    return {size:n, matches, finalRound:0, singleId:null};
+  }
   while(cur.length>1){
     const nextParts=[];
     for(let p=0;p<cur.length;p+=2){
@@ -3695,12 +3700,15 @@ function pairPenalty(a, b){
     +(ag<=PAIR_MAX_AGE? ag*1.5 : 10+(ag-PAIR_MAX_AGE)*5);
 }
 /* profiles: [{id, rank, weight, height, age}] → {firstRound:[[redId,blueId|null],...], paired, byeCount} */
-function balancedPairsFor(profiles){
+function balancedPairsFor(profiles, maximize){
   const ps=(profiles||[]).filter(p=>p&&p.id);
   const n=ps.length;
   if(n<2) return null;
   let size=1; while(size<n) size*=2;
-  const M=size/2, P=n-M;   /* jumlah partai 2 atlet; sisanya partai bye */
+  const M=size/2;
+  /* maximize=true (bagan pemula — langsung final): pasangkan sebanyak mungkin,
+     bye hanya untuk sisa ganjil. Default: jumlah pasangan mengikuti ukuran bagan. */
+  const P=maximize?Math.floor(n/2):(n-M);   /* jumlah partai 2 atlet; sisanya partai bye */
   const used=ps.map(()=>false);
   const pairs=[];
   for(let k=0;k<P;k++){
@@ -3733,6 +3741,7 @@ function athleteProfilesFor(entries, ev){
 
 /* Nama babak sesuai ukuran bagan dan gaya penamaan */
 function roundNames(size, style){
+  if(style==='pemula') return ['Final'];  /* pemula: setiap partai = final langsung */
   const names=[]; const rounds=Math.round(Math.log2(size));
   for(let i=1;i<=rounds;i++){
     const fromEnd=rounds-i;
@@ -3860,6 +3869,10 @@ function generateBracketFlow(numId){
 function doGenerate(numId, silent){
   const num=getNumber(numId);
   const ev=DB.get('events',num.eventId);
+  /* Kelas Prestasi/Profesional & Semi Prestasi: TANPA perebutan juara 3 — dua kalah
+     semifinal langsung mendapat Perunggu (Juara 3 & Juara 3 Bersama).
+     Perebutan juara 3 hanya dipakai kelas Pemula (mengikuti pengaturan nomor). */
+  const effTpm=catTwoBronzes(num)?'both':(num.thirdPlace||'match');
   const old=bracketsOf(numId);
   old.forEach(b=>{
     bracketMatches(b.id).forEach(m=>DB.hardRemove('bracket_matches',m.id));
@@ -3889,17 +3902,26 @@ function doGenerate(numId, silent){
       const label='Kelompok '+(i+1);
       let firstRound=null;
       if(balanced){
-        const bp=balancedPairsFor(athleteProfilesFor(g.entries.map(e=>e.entry), ev));
+        const bp=balancedPairsFor(athleteProfilesFor(g.entries.map(e=>e.entry), ev), num.category==='pemula');
         if(bp) firstRound=bp.firstRound;
       }
       const br=buildElimBracket(g.entries.map(e=>({id:e.entry.id, seed:e.entry.seed})),
-        {thirdPlace:num.thirdPlace||'match', firstRound});
+        {thirdPlace:effTpm, firstRound, flatFinals:num.category==='pemula'});
+      const rowTpm=num.category==='pemula'?'none':effTpm;
       const row=DB.insert('brackets', {eventId:num.eventId, matchNumberId:numId, groupLabel:label,
-        size:br.size, style, status:'draft', thirdPlaceMode:num.thirdPlace||'match',
+        size:br.size, style, status:'draft', thirdPlaceMode:rowTpm,
         pairing:firstRound?'balanced':'',
         weightRange:g.minW+'-'+g.maxW, heightRange:g.minH+'-'+g.maxH, history:history.slice(), generatedAt:U.nowISO(), byName:S.user.name});
       persistMatches(row.id, br, style);
       if(br.singleId) DB.update('brackets', row.id, {singleEntryId:br.singleId, size:1});
+      if(num.category==='pemula'){
+        /* partai bye pada final langsung = GLADIATOR: tanpa medali otomatis.
+           Panitia mencarikan lawan secara manual (Pilih Lawan Gladiator) —
+           pemenang partai gladiator mendapat Emas, yang kalah Perak. */
+        const byes=bracketMatches(row.id).filter(m=>m.autoWinner&&!m.blueId&&m.redId);
+        byes.forEach(m=>DB.update('bracket_matches',m.id,{autoWinner:null,winnerId:null,status:'pending',gladiator:true}));
+        if(byes.length) logAudit('UPDATE','bracket',row.id,byes.length+' partai bye — menunggu lawan gladiator (diisi manual panitia)');
+      }
       newBrackets.push(row);
     });
     // simpan review
@@ -3911,7 +3933,8 @@ function doGenerate(numId, silent){
       const parts=[];
       res.groups.forEach(g=>parts.push(g.entries.length+' org ('+g.minW+'-'+g.maxW+'kg, '+g.minH+'-'+g.maxH+'cm)'));
       const balNote=balanced?' — lawan dipasangkan seimbang (sabuk, berat ≤3kg, tinggi ≤3cm, umur ≤2th)':'';
-      toast('Dibuat '+res.groups.length+' bagan: '+parts.join(' | ')+balNote+(reviewIds.length?' — '+reviewIds.length+' peserta masuk daftar pemeriksaan admin (data berat/tinggi kosong)':''),'ok',7000);
+      const pemNote=num.category==='pemula'?' — PEMULA: langsung final per partai (pemenang Emas, yang kalah Perak); partai bye = gladiator, lawan diisi manual':'';
+      toast('Dibuat '+res.groups.length+' bagan: '+parts.join(' | ')+balNote+pemNote+(reviewIds.length?' — '+reviewIds.length+' peserta masuk daftar pemeriksaan admin (data berat/tinggi kosong)':''),'ok',7000);
     }
   } else {
     // kelas tetap (prestasi): cek berat masuk rentang kelas
@@ -3927,17 +3950,26 @@ function doGenerate(numId, silent){
     let firstRound=null; let lastSize=0;
     if(inRange.length){
       if(num.category==='pemula'||num.category==='semi'){
-        const bp=balancedPairsFor(athleteProfilesFor(inRange.map(r=>r.entry), ev));
+        const bp=balancedPairsFor(athleteProfilesFor(inRange.map(r=>r.entry), ev), num.category==='pemula');
         if(bp) firstRound=bp.firstRound;
       }
-      const br=buildElimBracket(inRange.map(r=>({id:r.entry.id, seed:r.entry.seed})), {thirdPlace:num.thirdPlace||'match', firstRound});
+      const br=buildElimBracket(inRange.map(r=>({id:r.entry.id, seed:r.entry.seed})), {thirdPlace:effTpm, firstRound, flatFinals:num.category==='pemula'});
       lastSize=br.size;
+      const rowTpm=num.category==='pemula'?'none':effTpm;
       const row=DB.insert('brackets', {eventId:num.eventId, matchNumberId:numId, groupLabel:'Utama',
-        size:br.size, style, status:'draft', thirdPlaceMode:num.thirdPlace||'match',
+        size:br.size, style, status:'draft', thirdPlaceMode:rowTpm,
         pairing:firstRound?'balanced':'',
         weightRange:num.minWeight!==null?num.minWeight+'-'+(num.maxWeight===null?'&infin;':num.maxWeight):'',
         heightRange:'', history:history.slice(), generatedAt:U.nowISO(), byName:S.user.name});
       persistMatches(row.id, br, style);
+      if(num.category==='pemula'){
+        /* partai bye pada final langsung = GLADIATOR: tanpa medali otomatis.
+           Panitia mencarikan lawan secara manual (Pilih Lawan Gladiator) —
+           pemenang partai gladiator mendapat Emas, yang kalah Perak. */
+        const byes=bracketMatches(row.id).filter(m=>m.autoWinner&&!m.blueId&&m.redId);
+        byes.forEach(m=>DB.update('bracket_matches',m.id,{autoWinner:null,winnerId:null,status:'pending',gladiator:true}));
+        if(byes.length) logAudit('UPDATE','bracket',row.id,byes.length+' partai bye — menunggu lawan gladiator (diisi manual panitia)');
+      }
       newBrackets.push(row);
     }
     if(reviewIds.length){
@@ -3946,7 +3978,8 @@ function doGenerate(numId, silent){
     }
     if(!silent){
       const balNote=firstRound?' — lawan dipasangkan seimbang (sabuk, berat ≤3kg, tinggi ≤3cm, umur ≤2th)':'';
-      toast(inRange.length?('Bagan dibuat: '+inRange.length+' peserta, '+lastSize+' slot'+balNote):'Tidak ada peserta dalam rentang kelas',
+      const pemNote=num.category==='pemula'?' — PEMULA: langsung final per partai (pemenang Emas, yang kalah Perak); partai bye = gladiator, lawan diisi manual':'';
+      toast(inRange.length?('Bagan dibuat: '+inRange.length+' peserta, '+lastSize+' slot'+balNote+pemNote):'Tidak ada peserta dalam rentang kelas',
         inRange.length?'ok':'warn', 6000);
     }
   }
@@ -4025,6 +4058,7 @@ function renderBracketTreeHTML(brId){
         '<div class="brk-meta"><span>#'+(r+1)+'.'+(m.pos+1)+'</span><span>'+statusBadge(m.status)+'</span></div>'+
         teamRow('red', red, m)+
         teamRow('blue', blue, m)+
+        (m.gladiator&&!m.blueId?'<div class="tiny" style="padding:4px 8px;color:#b45309;background:#fffbeb;border-radius:6px">&#9878; Gladiator — lawan ditentukan manual oleh panitia</div>':'')+
         '</div>';
     });
     html+='</div>';
@@ -4061,10 +4095,43 @@ function bindBracketMatchClicks(brId){
 }
 
 /* ---------- Edit peserta dalam bagan (swap) ---------- */
+/* ---------- LAWAN GLADIATOR (kelas pemula — partai bye) ----------
+   Panitia mencarikan lawan secara manual untuk atlet yang bye.
+   Lawan boleh dipilih dari atlet mana pun pada nomor ini (termasuk yang sudah
+   memiliki partai lain — format gladiator). Pemenang Emas, yang kalah Perak. */
+function gladiatorOpponentModal(brId, matchId){
+  const b=DB.get('brackets',brId);
+  const m=DB.get('bracket_matches',matchId);
+  if(!b||!m||!m.gladiator) return;
+  if(b.status==='locked'){ toast('Bagan terkunci. Buka kunci dulu.','err'); return; }
+  const entries=DB.live('participant_entries').filter(en=>en.matchNumberId===b.matchNumberId&&en.id!==m.redId)
+    .sort((a,c)=>entryLabel(a.id).name.localeCompare(entryLabel(c.id).name));
+  if(!entries.length){ toast('Belum ada atlet lain pada nomor ini','warn'); return; }
+  formModal({
+    title:'Pilih Lawan Gladiator — '+entryLabel(m.redId).name, size:'',
+    fields:[{key:'opp', label:'Lawan untuk '+entryLabel(m.redId).name+' ('+entryLabel(m.redId).club+')', type:'select', required:true, full:true,
+      options:entries.map(en=>({value:en.id,label:entryLabel(en.id).name+' ('+entryLabel(en.id).club+')'})),
+      hint:'Lawan boleh dipilih dari atlet mana pun pada nomor ini, termasuk yang sudah memiliki partai lain (format gladiator). Pemenang partai ini mendapat Emas, yang kalah Perak.'}],
+    submitText:'Bentuk Partai Gladiator',
+    onSubmit: async v=>{
+      const cur=DB.get('bracket_matches',matchId);
+      if(!cur||!cur.gladiator) return 'Partai ini bukan partai gladiator';
+      if(cur.blueId) return 'Lawan gladiator sudah ditentukan ('+entryLabel(cur.blueId).name+')';
+      DB.update('bracket_matches',matchId,{blueId:v.opp, status:'pending'});
+      DB.update('brackets',brId,{history:(b.history||[]).concat([{at:U.nowISO(), by:S.user.name, action:'gladiator', detail:'Partai gladiator: '+entryLabel(cur.redId).name+' vs '+entryLabel(v.opp).name}])});
+      DB.save(); logAudit('UPDATE','bracket_match',matchId,'Lawan gladiator ditetapkan manual: '+entryLabel(cur.redId).name+' vs '+entryLabel(v.opp).name);
+      notify({eventId:b.eventId, toRole:'admin_any', title:'Partai gladiator dibentuk', msg:(getNumber(b.matchNumberId)||{}).code+': '+entryLabel(cur.redId).name+' vs '+entryLabel(v.opp).name+' (lawan manual)'});
+      toast('Partai gladiator dibentuk: '+entryLabel(cur.redId).name+' vs '+entryLabel(v.opp).name,'ok',5000);
+      renderRoute(); return null;
+    }
+  });
+}
 function editBracketParticipantsModal(brId){
   const b=DB.get('brackets',brId);
   if(b.status==='locked'){ toast('Bagan terkunci. Buka kunci dulu.','err'); return; }
-  const ms=bracketMatches(brId).filter(m=>m.round===0&&!m.isBronze).sort((x,y)=>x.pos-y.pos);
+  const hasGlad=bracketMatches(brId).some(m=>m.gladiator);
+  if(hasGlad) toast('Partai GLADIATOR diatur lewat pertandingan tersebut (tombol "Pilih Lawan (Gladiator)"), bukan lewat Edit Peserta.','warn',6500);
+  const ms=bracketMatches(brId).filter(m=>m.round===0&&!m.isBronze&&!m.gladiator).sort((x,y)=>x.pos-y.pos);
   const hasResult=bracketMatches(brId).some(m=>m.winnerId&&m.status==='done');
   if(hasResult) toast('Ada pertandingan dengan hasil. Mengubah peserta ronde awal tidak akan memindahkan hasil lama.','warn',5000);
   const opts=ms.flatMap(m=>[m.redId,m.blueId]).filter(Boolean).map(id=>({value:id,label:entryLabel(id).name+' ('+entryLabel(id).club+')'}));
@@ -4689,6 +4756,10 @@ function matchActionModal(matchId){
     if(res&&!res.ratified) actions.push('<button class="btn ok" id="maRatify">Sahkan Hasil</button>');
     if(res&&res.ratified&&!m.isBronze&&m.round===finalRoundOf(b)) actions.push('<span class="tiny">Hasil final disahkan — medali diperbarui otomatis</span>');
   }
+  if(m.gladiator&&!m.blueId){
+    body+='<hr class="sep"><div class="tiny">&#9878; <b>Partai Gladiator</b> — atlet ini tidak mendapat lawan dari undian. Tentukan lawan secara manual: pemenang partai ini mendapat <b>Emas</b>, yang kalah <b>Perak</b>.</div>';
+    if(b.status!=='locked') actions.push('<button class="btn gold" id="maGladiator">&#9878; Pilih Lawan (Gladiator)</button>');
+  }
   if(m.round===0&&!m.isBronze&&b.status!=='locked') actions.push('<button class="btn ghost" id="maEdit">Edit Peserta</button>');
   openModal({ title:'Pertandingan — '+(num?num.code:''), size:'wide', body,
     footer:(actions.join('')||'')+'<button class="btn ghost" onclick="this.closest(\'.overlay\').remove()">Tutup</button>',
@@ -4699,6 +4770,8 @@ function matchActionModal(matchId){
       if(abtn) abtn.onclick=()=>{ ov.remove(); ratifyResultByMatch(m.id); };
       const ebtn=ov.querySelector('#maEdit');
       if(ebtn) ebtn.onclick=()=>{ ov.remove(); editBracketParticipantsModal(b.id); };
+      const gbtn=ov.querySelector('#maGladiator');
+      if(gbtn) gbtn.onclick=()=>{ ov.remove(); gladiatorOpponentModal(b.id, m.id); };
     }});
 }
 function finalRoundOf(b){
@@ -4777,7 +4850,7 @@ function doRatify(res, m){
   // medali
   const finalRound=finalRoundOf(b);
   if(!m.isBronze&&m.round===finalRound){
-    awardMatchMedals(b, num, res.winnerId, res.winnerId===m.redId?m.blueId:m.redId);
+    awardMatchMedals(b, num, res.winnerId, res.winnerId===m.redId?m.blueId:m.redId, m.id);
   }
   if(m.isBronze&&res.ratified){
     // perebutan juara 3 selesai — pemenang juara 3, yang kalah juara 3 bersama (perunggu)
@@ -4802,14 +4875,17 @@ function medalBase(entryId, place, b, num, sourceMatchId){
     matchNumberId:b.matchNumberId, discipline:'kyorugi', category:num?num.category:'', place, sourceMatchId:sourceMatchId||null,
     at:U.nowISO(), by:S.user.name};
 }
-function awardMatchMedals(b, num, winnerEntryId, loserEntryId){
-  // hindari medali ganda: hapus medali lama dari sumber ini
-  DB.live('medals').filter(md=>md.matchNumberId===b.matchNumberId&&[1,2].includes(md.place)).forEach(md=>DB.hardRemove('medals',md.id));
-  const g=medalBase(winnerEntryId,1,b,num,null); if(g) DB.insert('medals',g);
-  const s=medalBase(loserEntryId,2,b,num,null); if(s) DB.insert('medals',s);
+function awardMatchMedals(b, num, winnerEntryId, loserEntryId, srcMatchId){
+  // hindari medali ganda: hapus medali lama dari sumber ini.
+  // Bagan final-langsung (pemula) punya BANYAK final per nomor — penghapusan discoped per pertandingan.
+  const isFlat=b&&finalRoundOf(b)===0&&bracketMatches(b.id).filter(m=>!m.isBronze).length>1;
+  DB.live('medals').filter(md=>md.matchNumberId===b.matchNumberId&&[1,2].includes(md.place)
+    &&(isFlat?md.sourceMatchId===srcMatchId:true)).forEach(md=>DB.hardRemove('medals',md.id));
+  const g=medalBase(winnerEntryId,1,b,num,srcMatchId||null); if(g) DB.insert('medals',g);
+  const s=medalBase(loserEntryId,2,b,num,srcMatchId||null); if(s) DB.insert('medals',s);
   const tpm=b.thirdPlaceMode||'match';
-  if(tpm==='both'||(catTwoBronzes(num)&&tpm==='none')){
-    // dua kalah semifinal sama-sama perunggu (juara 3 & juara 3 bersama)
+  if(tpm==='both'||catTwoBronzes(num)){
+    // kelas prestasi/semi: dua kalah semifinal sama-sama perunggu (juara 3 & juara 3 bersama, tanpa perebutan)
     const sfRound=finalRoundOf(b)-1;
     bracketMatches(b.id).filter(m=>!m.isBronze&&m.round===sfRound&&m.winnerId).forEach(m=>{
       const loser=m.winnerId===m.redId?m.blueId:m.redId;
@@ -6828,7 +6904,7 @@ function clubEventBaganMedaliSection(e, myReg){
     '<div class="tiny" style="margin-top:6px;color:#64748b">Disusun otomatis dari Penjadwalan panitia: hari pelaksanaan &rarr; lapangan &rarr; jam bertanding. Klik <b>&#9878; Lihat Bagan</b> untuk membuka bagan lengkap nomor terkait.</div>'+
     clubBaganRundownHtml(e);
   const medalHtml=secHead('Klasemen Medali per Kelas &mdash; Merengking Otomatis')+
-    '<div class="tiny" style="margin-top:6px;color:#64748b">Peringkat dihitung langsung dari hasil yang disahkan panitia. Per nomor kelas diberikan: <b>1 Emas, 1 Perak, 2 Perunggu</b> (Emas&ndash;Perak&ndash;Perunggu&ndash;Perunggu). Kelas <b>Pemula</b> hanya <b>Emas &amp; Perak</b>.</div>'+
+    '<div class="tiny" style="margin-top:6px;color:#64748b">Peringkat dihitung langsung dari hasil yang disahkan panitia. Kelas <b>Prestasi/Profesional &amp; Semi Prestasi</b>: per nomor diberikan <b>1 Emas, 1 Perak, 2 Perunggu</b> (Juara 3 &amp; Juara 3 Bersama, tanpa perebutan). Kelas <b>Pemula</b>: setiap partai langsung final &mdash; pemenang <b>Emas</b>, yang kalah <b>Perak</b>; partai bye menjadi <b>Gladiator</b> &mdash; lawan ditentukan manual oleh panitia, pemenangnya Emas dan yang kalah Perak.</div>'+
     '<div class="frm-grid" style="margin-top:10px">'+
     CAT_DEFS.map(c=>{
       const pemula=c.id==='pemula';
