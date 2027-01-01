@@ -2111,6 +2111,7 @@ function eventStatusModal(id){
 
 function openEventInfoModal(id){
   const ev=DB.get('events',id); if(!ev) return;
+  const regCount=DB.q('event_registrations',r=>!r.deletedAt&&r.eventId===id).length;
   openModal({ title:'Informasi Event', size:'wide',
     body:'<div class="info-grid">'+
       infoItem('Penyelenggara', ev.organizer)+infoItem('Tingkat', ev.level)+infoItem('Lokasi', ev.location)+
@@ -2118,7 +2119,7 @@ function openEventInfoModal(id){
       infoItem('Pendaftaran', U.fmtDate(ev.regOpen)+' s/d '+U.fmtDate(ev.regClose))+
       infoItem('Technical Meeting', U.fmtDate(ev.techMeeting))+infoItem('Penimbangan', U.fmtDate(ev.weighIn))+
       infoItem('Pertandingan', U.fmtDate(ev.matchDate))+infoItem('Status', ev.status)+
-      infoItem('Biaya', ev.fee?'Rp '+(+ev.fee).toLocaleString('id-ID'):'Gratis')+infoItem('Kontingen Terdaftar', new Set(DB.q('event_registrations',r=>!r.deletedAt&&r.eventId===id&&r.clubId).map(r=>r.clubId)).size+' kontingen')+
+      infoItem('Biaya', ev.fee?'Rp '+(+ev.fee).toLocaleString('id-ID'):'Gratis')+infoItem('Kontingen Terdaftar', regCount+' kontingen')+
       '<div class="info-item" style="grid-column:1/-1"><div class="k">Kontak Panitia</div><div class="v">'+U.esc(ev.contact||'-')+'</div></div>'+
       '<div class="info-item" style="grid-column:1/-1"><div class="k">Peraturan Kejuaraan</div><div style="margin-top:4px;white-space:pre-wrap;font-size:13px">'+U.esc(ev.rules||'-')+'</div></div>'+
       '</div>',
@@ -2142,11 +2143,11 @@ function posterLightbox(src, alt){
 }
 function pubEventCard(e, st){
   const ph=eventPhase(e);
-  const approved=new Set(DB.q('event_registrations',r=>!r.deletedAt&&r.eventId===e.id&&r.status==='approved'&&r.clubId).map(r=>r.clubId)).size;
+  const approved=DB.q('event_registrations',r=>!r.deletedAt&&r.eventId===e.id&&r.status==='approved').length;
   const kyN=DB.live('kyorugi_match_numbers').filter(x=>x.eventId===e.id).length;
   const pmN=DB.live('poomsae_match_numbers').filter(x=>x.eventId===e.id).length;
   const medalN=DB.live('medals').filter(m=>m.eventId===e.id).length;
-  const entries=new Set(DB.live('participant_entries').filter(en=>en.eventId===e.id&&en.athleteId).map(en=>en.athleteId)).size;
+  const entries=DB.live('participant_entries').filter(en=>en.eventId===e.id).length;
   const badge=ph==='pendaftaran'?'<span class="yr-ev-badge" style="background:rgba(22,163,74,.95);color:#fff">&#9679; Pendaftaran Dibuka</span>':
     ph==='akan_datang'?'<span class="yr-ev-badge" style="background:rgba(35,72,201,.95);color:#fff">Akan Datang</span>':
     ph==='berlangsung'?'<span class="yr-ev-badge" style="background:rgba(245,183,10,.95);color:#0a1238">&#9679; Berlangsung</span>':
@@ -2173,7 +2174,7 @@ function pubEventCard(e, st){
 
 function pubDoneCard(e){
   const medalN=DB.live('medals').filter(m=>m.eventId===e.id).length;
-  const entries=new Set(DB.live('participant_entries').filter(en=>en.eventId===e.id&&en.athleteId).map(en=>en.athleteId)).size;
+  const entries=DB.live('participant_entries').filter(en=>en.eventId===e.id).length;
   return '<article class="yr-done">'+
     '<div class="yr-done-img">'+(e.logo?'<img class="yr-poster" src="'+U.esc(e.logo)+'" alt="Logo / poster kejuaraan '+U.esc(e.name)+'"><button class="yr-zoom-btn" data-posterzoom="'+U.esc(e.logo)+'" data-zalt="'+U.esc(e.name)+'" title="Lihat poster ukuran penuh">&#128269;</button>':'<img src="'+PUB_PHOTOS.done+'" alt="Podium juara kejuaraan taekwondo">')+'<span class="yr-ev-badge">Selesai</span></div>'+
     '<div class="yr-done-body"><h4 data-pubdetail="'+e.id+'">'+U.esc(e.name)+'</h4>'+
@@ -2191,14 +2192,8 @@ function viewPublic(){
   const groups={pendaftaran:[], akan_datang:[], berlangsung:[], selesai:[]};
   evList.forEach(e=>{ groups[eventPhase(e)].push(e); });
   const activeN=groups.pendaftaran.length+groups.akan_datang.length+groups.berlangsung.length;
-  /* Statistik hero dihitung UNIK per kontingen/atlet — 1 kontingen yang terdata
-     (terdaftar & disetujui) tetap dihitung 1, bukan 2. */
-  const clubIdSet=new Set(DB.live('clubs').map(c=>c.id));
-  DB.q('event_registrations',r=>!r.deletedAt&&r.clubId).forEach(r=>clubIdSet.add(r.clubId));
-  const clubN=clubIdSet.size;
-  const athIdSet=new Set(DB.live('athletes').map(a=>a.id));
-  DB.live('participant_entries').forEach(en=>{ if(en.athleteId) athIdSet.add(en.athleteId); });
-  const athleteN=athIdSet.size;
+  const clubN=DB.live('clubs').length+(DB.q('event_registrations',r=>!r.deletedAt&&r.status==='approved')).length;
+  const athleteN=DB.live('athletes').length+DB.live('participant_entries').length;
   const feat=groups.berlangsung[0]||groups.pendaftaran[0]||groups.akan_datang[0]||evList[0]||null;
   const brandMark=(st.appName.split(/[-\s]/)[0]||st.appName);
   const h1=(st.heroTitle||'Kejuaraan Taekwondo').trim().split(/\s+/);
@@ -2352,7 +2347,7 @@ function viewEventDetail(evId){
   const ar=document.getElementById('authRoot');
   ar.style.display='';
   const regs=DB.q('event_registrations',r=>!r.deletedAt&&r.eventId===evId);
-  const approvedN=new Set(regs.filter(r=>r.status==='approved'&&r.clubId).map(r=>r.clubId)).size;
+  const approved=regs.filter(r=>r.status==='approved');
   const ars=DB.live('competition_arenas').filter(a=>a.eventId===evId);
   const kyN=DB.live('kyorugi_match_numbers').filter(x=>x.eventId===evId);
   const pmN=DB.live('poomsae_match_numbers').filter(x=>x.eventId===evId);
@@ -2388,7 +2383,7 @@ function viewEventDetail(evId){
       '<a class="btn" style="background:var(--gold-soft);color:var(--navy)" href="'+U.esc(ev.proposal.data)+'" target="_blank" rel="noopener">Buka Dokumen</a>'+
       '</div></div>':'')+
     '<div class="card"><h3 style="color:var(--navy);margin-bottom:10px">Statistik Peserta</h3><div class="stat-cards">'+
-    '<div class="stat-card"><div><div class="val">'+approvedN+'</div><div class="lbl">Kontingen Disetujui</div></div></div>'+
+    '<div class="stat-card"><div><div class="val">'+approved.length+'</div><div class="lbl">Kontingen Disetujui</div></div></div>'+
     '<div class="stat-card"><div><div class="val">'+kyN.length+'</div><div class="lbl">Nomor Kyorugi</div></div></div>'+
     '<div class="stat-card"><div><div class="val">'+pmN.length+'</div><div class="lbl">Nomor Poomsae</div></div></div>'+
     '<div class="stat-card"><div><div class="val">'+medalTot.length+'</div><div class="lbl">Medali Disahkan</div></div></div>'+
@@ -3625,24 +3620,11 @@ function buildElimBracket(participants, opts){
     .sort((a,b)=>(+a.seed)-(+b.seed));
   let unseeded=participants.filter(p=>p.seed===null||p.seed===undefined||p.seed==='');
   if(opts.shuffle!==false) unseeded=U.shuffle(unseeded);
+  const ordered=seeded.concat(unseeded);
+  const slots=seedOrder(size);
+  const slotParts=slots.map(r=>r<=n?ordered[r-1].id:null);
   const matches=[];
-  let cur, round;
-  if(opts.firstRound&&opts.firstRound.length){
-    /* Pasangan babak pertama ditentukan pihak luar (penyeimbangan sabuk/berat/tinggi/umur) */
-    cur=[];
-    opts.firstRound.forEach((pr,i)=>{
-      const red=pr[0]||null, blue=pr[1]||null;
-      const autoWinner=(red&&!blue)?red:(blue&&!red?blue:null);
-      matches.push({round:0, pos:i, redId:red, blueId:blue, autoWinner:autoWinner||null});
-      cur.push(autoWinner||null);
-    });
-    round=1;
-  } else {
-    const ordered=seeded.concat(unseeded);
-    const slots=seedOrder(size);
-    cur=slots.map(r=>r<=n?ordered[r-1].id:null);
-    round=0;
-  }
+  let cur=slotParts, round=0;
   while(cur.length>1){
     const nextParts=[];
     for(let p=0;p<cur.length;p+=2){
@@ -3666,68 +3648,6 @@ function buildElimBracket(participants, opts){
     }
   }
   return {size, matches, finalRound, singleId:null};
-}
-
-/* ---------- PENYEIMBANGAN LAWAN (kelas Pemula & Semi Prestasi) ----------
-   Lawan setiap partai dipilih dari atlet yang PALING MIRIP agar kompetisi seimbang:
-   sabuk/geup, berat badan selisih <=3 kg, tinggi badan selisih <=3 cm, umur selisih <=2 tahun.
-   Pasangan terbaik dipilih lebih dulu (global greedy); atlet yang paling tidak punya
-   pasangan cocok mendapat bye (langkah otomatis). Kelas Prestasi tetap memakai undian/unggulan. */
-const PAIR_MAX_W=3, PAIR_MAX_H=3, PAIR_MAX_AGE=2;
-function beltRankOf(belt){
-  const s=String(belt||'').toLowerCase();
-  for(let i=0;i<BELT_DEFS.length;i++){ if(s===String(BELT_DEFS[i]).toLowerCase()) return i; }
-  const m=/(?:geup|gup|kup)\s*(\d+)|(\d+)\s*(?:geup|gup|kup)/.exec(s);
-  if(m){ const g=+(m[1]||m[2]); return Math.max(0,Math.min(5,6-g)); }
-  const alt=['putih','kuning','hijau','biru','merah','hitam'];
-  for(let i=0;i<alt.length;i++){ if(s.indexOf(alt[i])>=0) return i; }
-  return 0;
-}
-function pairPenalty(a, b){
-  const beltDiff=Math.abs((+a.rank||0)-(+b.rank||0));
-  const w=Math.abs((+a.weight||0)-(+b.weight||0));
-  const h=Math.abs((+a.height||0)-(+b.height||0));
-  const ag=Math.abs((+a.age||0)-(+b.age||0));
-  return beltDiff*4
-    +(w<=PAIR_MAX_W? w*0.8 : 12+(w-PAIR_MAX_W)*6)
-    +(h<=PAIR_MAX_H? h*0.4 : 8+(h-PAIR_MAX_H)*4)
-    +(ag<=PAIR_MAX_AGE? ag*1.5 : 10+(ag-PAIR_MAX_AGE)*5);
-}
-/* profiles: [{id, rank, weight, height, age}] → {firstRound:[[redId,blueId|null],...], paired, byeCount} */
-function balancedPairsFor(profiles){
-  const ps=(profiles||[]).filter(p=>p&&p.id);
-  const n=ps.length;
-  if(n<2) return null;
-  let size=1; while(size<n) size*=2;
-  const M=size/2, P=n-M;   /* jumlah partai 2 atlet; sisanya partai bye */
-  const used=ps.map(()=>false);
-  const pairs=[];
-  for(let k=0;k<P;k++){
-    let bi=-1, bj=-1, bs=Infinity;
-    for(let i=0;i<n;i++){ if(used[i]) continue;
-      for(let j=i+1;j<n;j++){ if(used[j]) continue;
-        const sc=pairPenalty(ps[i],ps[j]);
-        if(sc<bs){ bs=sc; bi=i; bj=j; }
-      }
-    }
-    if(bi<0) break;
-    used[bi]=used[bj]=true;
-    pairs.push([ps[bi].id, ps[bj].id, bs]);
-  }
-  const byes=ps.filter((p,i)=>!used[i]).map(p=>p.id);
-  const firstRound=pairs.map(pr=>[pr[0],pr[1]]).concat(byes.map(id=>[id,null]));
-  return {firstRound, paired:pairs.length, byeCount:byes.length};
-}
-/* Kumpulkan profil penyeimbangan dari daftar participant_entries */
-function athleteProfilesFor(entries, ev){
-  const ref=(ev&&ev.matchDate)||U.today();
-  return (entries||[]).map(en=>{
-    const a=DB.get('athletes',en.athleteId)||{};
-    return {id:en.id, rank:beltRankOf(a.belt),
-      weight:parseFloat(en.weightAtWeighIn||en.weight)||0,
-      height:parseFloat(en.heightAtWeighIn||en.height)||0,
-      age:U.calcAge(a.birthDate,ref)||0};
-  });
 }
 
 /* Nama babak sesuai ukuran bagan dan gaya penamaan */
@@ -3883,19 +3803,12 @@ function doGenerate(numId, silent){
     const res=groupByTolerance(prep, tolW, tolH);
     // review list: atlet yang tidak memenuhi (data tidak lengkap)
     const reviewIds=res.review.map(r=>r.entry.entry.id);
-    const balanced=num.category==='pemula'||num.category==='semi';
     res.groups.forEach((g,i)=>{
       const label='Kelompok '+(i+1);
-      let firstRound=null;
-      if(balanced){
-        const bp=balancedPairsFor(athleteProfilesFor(g.entries.map(e=>e.entry), ev));
-        if(bp) firstRound=bp.firstRound;
-      }
       const br=buildElimBracket(g.entries.map(e=>({id:e.entry.id, seed:e.entry.seed})),
-        {thirdPlace:num.thirdPlace||'match', firstRound});
+        {thirdPlace:num.thirdPlace||'match'});
       const row=DB.insert('brackets', {eventId:num.eventId, matchNumberId:numId, groupLabel:label,
         size:br.size, style, status:'draft', thirdPlaceMode:num.thirdPlace||'match',
-        pairing:firstRound?'balanced':'',
         weightRange:g.minW+'-'+g.maxW, heightRange:g.minH+'-'+g.maxH, history:history.slice(), generatedAt:U.nowISO(), byName:S.user.name});
       persistMatches(row.id, br, style);
       if(br.singleId) DB.update('brackets', row.id, {singleEntryId:br.singleId, size:1});
@@ -3909,8 +3822,7 @@ function doGenerate(numId, silent){
     if(!silent){
       const parts=[];
       res.groups.forEach(g=>parts.push(g.entries.length+' org ('+g.minW+'-'+g.maxW+'kg, '+g.minH+'-'+g.maxH+'cm)'));
-      const balNote=balanced?' — lawan dipasangkan seimbang (sabuk, berat ≤3kg, tinggi ≤3cm, umur ≤2th)':'';
-      toast('Dibuat '+res.groups.length+' bagan: '+parts.join(' | ')+balNote+(reviewIds.length?' — '+reviewIds.length+' peserta masuk daftar pemeriksaan admin (data berat/tinggi kosong)':''),'ok',7000);
+      toast('Dibuat '+res.groups.length+' bagan: '+parts.join(' | ')+(reviewIds.length?' — '+reviewIds.length+' peserta masuk daftar pemeriksaan admin (data berat/tinggi kosong)':''),'ok',7000);
     }
   } else {
     // kelas tetap (prestasi): cek berat masuk rentang kelas
@@ -3923,17 +3835,10 @@ function doGenerate(numId, silent){
       else outRange.push({entry:en, weight:w});
     });
     const reviewIds=outRange.map(r=>r.entry.id);
-    let firstRound=null; let lastSize=0;
     if(inRange.length){
-      if(num.category==='pemula'||num.category==='semi'){
-        const bp=balancedPairsFor(athleteProfilesFor(inRange.map(r=>r.entry), ev));
-        if(bp) firstRound=bp.firstRound;
-      }
-      const br=buildElimBracket(inRange.map(r=>({id:r.entry.id, seed:r.entry.seed})), {thirdPlace:num.thirdPlace||'match', firstRound});
-      lastSize=br.size;
+      const br=buildElimBracket(inRange.map(r=>({id:r.entry.id, seed:r.entry.seed})), {thirdPlace:num.thirdPlace||'match'});
       const row=DB.insert('brackets', {eventId:num.eventId, matchNumberId:numId, groupLabel:'Utama',
         size:br.size, style, status:'draft', thirdPlaceMode:num.thirdPlace||'match',
-        pairing:firstRound?'balanced':'',
         weightRange:num.minWeight!==null?num.minWeight+'-'+(num.maxWeight===null?'&infin;':num.maxWeight):'',
         heightRange:'', history:history.slice(), generatedAt:U.nowISO(), byName:S.user.name});
       persistMatches(row.id, br, style);
@@ -3944,8 +3849,7 @@ function doGenerate(numId, silent){
         note:'Peserta di luar rentang kelas berat — periksa penimbangan atau kelas', at:U.nowISO(), by:S.user.name});
     }
     if(!silent){
-      const balNote=firstRound?' — lawan dipasangkan seimbang (sabuk, berat ≤3kg, tinggi ≤3cm, umur ≤2th)':'';
-      toast(inRange.length?('Bagan dibuat: '+inRange.length+' peserta, '+lastSize+' slot'+balNote):'Tidak ada peserta dalam rentang kelas',
+      toast(inRange.length?('Bagan dibuat: '+inRange.length+' peserta, '+br.size+' slot'):'Tidak ada peserta dalam rentang kelas',
         inRange.length?'ok':'warn', 6000);
     }
   }
@@ -3989,8 +3893,7 @@ function previewBracket(brId){
   const msAll=bracketMatches(brId).filter(m=>!m.isBronze);
   const finalRound=msAll.length?Math.max(...msAll.map(m=>m.round)):0;
   area.innerHTML='<div class="card-h"><div><h3>Bagan: '+U.esc(num.code)+' '+U.esc(num.name)+' — '+U.esc(b.groupLabel||'')+
-    (b.weightRange?' <span class="chip">'+b.weightRange+' kg'+(b.heightRange?' / '+b.heightRange+' cm':'')+'</span>':'')+' '+statusBadge(b.status)+
-    (b.pairing==='balanced'?' <span class="chip" style="background:#dcfce7;border-color:#bbf7d0;color:#15803d" title="Lawan dipasangkan berdasarkan sabuk/geup, berat selisih maksimal 3 kg, tinggi selisih maksimal 3 cm, umur selisih maksimal 2 tahun">&#9878; Penyeimbangan Otomatis</span>':'')+'</h3>'+
+    (b.weightRange?' <span class="chip">'+b.weightRange+' kg'+(b.heightRange?' / '+b.heightRange+' cm':'')+'</span>':'')+' '+statusBadge(b.status)+'</h3>'+
     '<div class="sub">Klik pertandingan untuk edit peserta (bagan draft) atau input hasil.</div></div>'+
     '<div class="flex"><button class="btn sm ghost" id="brkEditP">Edit Peserta</button>'+
     '<button class="btn sm ghost" id="brkPdf">Cetak / PDF</button>'+
@@ -6479,9 +6382,9 @@ function viewClubEvents(){
     '<span class="yr-chip">&#128203; '+DB.live('participant_entries').filter(en=>en.clubId===clubId).length+' pendaftaran nomor</span>'+
     (pendPortal?'<span class="yr-chip" style="background:#fef3c7;border-color:#fde68a;color:#b45309">&#8987; '+pendPortal+' izin multi nomor menunggu admin</span>':'')+
     '</div>'+
-    (groups.pendaftaran.length?secHead('Pendaftaran Dibuka &mdash; Daftarkan Kontingen Anda',groups.pendaftaran.length)+groups.pendaftaran.map(e=>clubEventCard(e,regOf(e.id))+clubEventAthletesSection(e,regOf(e.id))+clubEventBaganMedaliSection(e,regOf(e.id))).join(''):'')+
-    (groups.berlangsung.length?secHead('Sedang Berlangsung / Tahap Persiapan',groups.berlangsung.length)+groups.berlangsung.map(e=>clubEventCard(e,regOf(e.id))+clubEventAthletesSection(e,regOf(e.id))+clubEventBaganMedaliSection(e,regOf(e.id))).join(''):'')+
-    (groups.akan_datang.length?secHead('Akan Datang',groups.akan_datang.length)+groups.akan_datang.map(e=>clubEventCard(e,regOf(e.id))+clubEventAthletesSection(e,regOf(e.id))+clubEventBaganMedaliSection(e,regOf(e.id))).join(''):'')+
+    (groups.pendaftaran.length?secHead('Pendaftaran Dibuka &mdash; Daftarkan Kontingen Anda',groups.pendaftaran.length)+groups.pendaftaran.map(e=>clubEventCard(e,regOf(e.id))+clubEventAthletesSection(e,regOf(e.id))).join(''):'')+
+    (groups.berlangsung.length?secHead('Sedang Berlangsung / Tahap Persiapan',groups.berlangsung.length)+groups.berlangsung.map(e=>clubEventCard(e,regOf(e.id))+clubEventAthletesSection(e,regOf(e.id))).join(''):'')+
+    (groups.akan_datang.length?secHead('Akan Datang',groups.akan_datang.length)+groups.akan_datang.map(e=>clubEventCard(e,regOf(e.id))+clubEventAthletesSection(e,regOf(e.id))).join(''):'')+
     (!evList.length?'<div class="yr-empty" style="margin-top:26px">Belum ada kejuaraan yang diumumkan panitia. Pantau halaman ini &mdash; jadwal kejuaraan berikutnya akan tampil di sini.</div>':'')+
     (groups.selesai.length?'<div id="clubSecDone">'+secHead('Riwayat Kejuaraan',groups.selesai.length)+'<div class="yr-done-grid">'+groups.selesai.map(pubDoneCard).join('')+'</div></div>':'')+
     '</div>');
@@ -6724,108 +6627,6 @@ function clubEventAthletesSection(e, myReg){
   }).join('');
   return '<div class="yr-mysec">'+head+rows+'</div>';
 }
-
-/* ============ BAGAN PER HARI & LAPANGAN + KLASMEN MEDALI PER KELAS (KONTINGEN) ============ */
-/* Bagan pertandingan disusun otomatis mengikuti HARI PELAKSANAAN dan LAPANGAN kejuaraan
-   yang diatur panitia (menu Penjadwalan), plus klasemen medali per kelas (kategori) yang
-   merengking otomatis: Prestasi/Profesional & Semi Prestasi = Emas, Perak, Perunggu, Perunggu;
-   Pemula = hanya Emas & Perak. */
-function bracketIdOfSchedule(s){
-  if(s.bracketMatchId){ const m=DB.get('bracket_matches',s.bracketMatchId); if(m) return m.bracketId; }
-  const b=DB.live('brackets').find(x=>x.matchNumberId===s.matchNumberId);
-  return b?b.id:null;
-}
-function eventDayNo(ev, d){
-  if(!ev||!ev.startDate||!d) return null;
-  const a=new Date(ev.startDate+'T00:00:00'), b=new Date(d+'T00:00:00');
-  if(isNaN(a.getTime())||isNaN(b.getTime())) return null;
-  const no=Math.round((b-a)/86400000)+1;
-  return (no>0)?no:null;
-}
-function scheduleMatchRow(ev, s){
-  const num=getNumber(s.matchNumberId)||{};
-  const q=DB.q('match_queue',qq=>qq.scheduleId===s.id)[0];
-  const st=q?q.status:(s.status||'Menunggu');
-  let vs;
-  if(s.poomsaeBlock){
-    const n=DB.live('participant_entries').filter(en=>en.matchNumberId===s.matchNumberId).length;
-    vs='<span class="tiny">Blok penilaian poomsae &mdash; '+n+' peserta</span>';
-  } else {
-    const m=s.bracketMatchId?DB.get('bracket_matches',s.bracketMatchId):null;
-    const r=(m&&m.redId)?entryLabel(m.redId):null;
-    const bl=(m&&m.blueId)?entryLabel(m.blueId):null;
-    const side=x=>x?('<b>'+U.esc(x.name)+'</b> <span class="tiny">('+U.esc(x.club)+')</span>'):'';
-    vs=(r||bl)?(side(r)+' <b style="color:#b8962e">vs</b> '+(bl?side(bl):'<span class="tiny">menunggu lawan</span>'))
-      :'<span class="tiny">Menunggu peserta (hasil babak sebelumnya)</span>';
-  }
-  const bid=bracketIdOfSchedule(s);
-  const btn=bid?'<button class="btn xs gold" data-brk="'+bid+'" style="white-space:nowrap">&#9878; Lihat Bagan</button>':'';
-  return '<div style="border-top:1px dashed #e2e8f0;padding:9px 2px;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap">'+
-    '<span class="chip" style="min-width:56px;justify-content:center">'+U.esc(s.time||'—')+'</span>'+
-    '<div style="flex:1;min-width:200px"><b>'+(num.code?(U.esc(num.code)+' — '+U.esc(num.name)):U.esc(s.className||'Nomor'))+'</b>'+
-    '<div class="tiny">'+(s.discipline==='poomsae'?'Poomsae':'Kyorugi')+' &bull; '+U.esc(catDefName(num.category||s.category))+(s.ageGroupId?' &bull; '+U.esc(ageGroupName(s.ageGroupId)):'')+' &bull; '+(s.gender==='L'?'Putra':(s.gender==='P'?'Putri':'-'))+' &bull; '+U.esc(s.roundName||(s.poomsaeBlock?'Blok Poomsae':''))+'</div>'+
-    '<div style="margin-top:4px">'+vs+'</div></div>'+
-    '<div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">'+statusBadge(st)+btn+'</div></div>';
-}
-function clubBaganRundownHtml(ev){
-  const scheds=DB.live('match_schedules').filter(s=>s.eventId===ev.id)
-    .sort((a,b)=>((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.time||'')));
-  if(!scheds.length) return '<div class="tiny" style="margin-top:8px;color:#64748b">Panitia belum mengumumkan jadwal. Bagan per hari pelaksanaan &amp; lapangan akan tampil di sini begitu Penjadwalan panitia terisi.</div>';
-  const days=[...new Set(scheds.map(s=>s.date||''))].sort();
-  const CAP=100; let rows=0; let html='';
-  for(const d of days){
-    const ds=scheds.filter(s=>(s.date||'')===d);
-    const dayLbl=d?(U.dayName(d)+', '+U.fmtDate(d)):'(tanggal belum diatur)';
-    const no=eventDayNo(ev,d);
-    html+='<div style="margin-top:12px">'+
-      '<div class="flex" style="gap:8px;flex-wrap:wrap"><span class="yr-chip" style="background:#0f172a;border-color:#0f172a;color:#f8fafc">&#128197; '+U.esc(dayLbl)+(no?' <b>&bull; Hari ke-'+no+'</b>':'')+'</span><span class="yr-chip">'+ds.length+' pertandingan</span></div>';
-    const arenas=[...new Set(ds.map(s=>s.arenaId||''))];
-    for(const aid of arenas){
-      const all=ds.filter(s=>(s.arenaId||'')===aid);
-      const arr=all.slice(0, Math.max(0, CAP-rows));
-      const ar=aid?DB.get('competition_arenas',aid):null;
-      html+='<div style="margin:8px 0 0 6px;border-left:3px solid #dfe6f1;padding-left:12px">'+
-        '<div class="tiny" style="font-weight:700;color:#0f172a">&#128205; Lapangan: '+U.esc(ar?ar.name:'(belum ditentukan)')+'</div>'+
-        arr.map(s=>scheduleMatchRow(ev,s)).join('')+
-        (all.length>arr.length?'<div class="tiny" style="padding:6px 2px">+'+(all.length-arr.length)+' pertandingan lainnya pada lapangan ini</div>':'')+
-        '</div>';
-      rows+=arr.length;
-      if(rows>=CAP){ html+='<div class="tiny" style="margin-top:8px;color:#64748b">Menampilkan '+CAP+' pertandingan pertama.</div>'; return html; }
-    }
-    html+='</div>';
-  }
-  return html;
-}
-function catMedalRankHtml(ev, catId, myClubId, pemula){
-  const rows=standingsCat(ev.id, catId);
-  if(!rows.length) return '<div class="tiny" style="color:#64748b">Belum ada medali disahkan panitia pada kelas ini.</div>';
-  const shown=rows.slice(0,8); const more=rows.length-shown.length;
-  return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Kontingen</th><th>&#129351; Emas</th><th>&#129352; Perak</th>'+(pemula?'':'<th>&#129353; Perunggu</th>')+'<th>Total</th></tr></thead><tbody>'+
-    shown.map((r,i)=>{
-      const mine=r.clubId===myClubId;
-      return '<tr'+(mine?' style="background:#fffbeb"':'')+'><td><b>'+(i+1)+'</b></td>'+
-        '<td>'+U.esc(r.name)+(mine?' <span class="chip" style="background:#fde68a;border-color:#fde68a;color:#92400e">kontingen Anda</span>':'')+'</td>'+
-        '<td>'+r.g+'</td><td>'+r.s+'</td>'+(pemula?'':'<td>'+r.b+'</td>')+
-        '<td><b>'+(pemula?(r.g+r.s):r.total)+'</b></td></tr>';
-    }).join('')+'</tbody></table></div>'+
-    (more?'<div class="tiny" style="margin-top:6px">+'+more+' kontingen lainnya</div>':'');
-}
-function clubEventBaganMedaliSection(e, myReg){
-  if(!myReg||myReg.status==='rejected') return '';
-  const clubId=S.user.clubId;
-  const secHead=(title)=>'<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px"><span class="dash"></span><b style="font-family:var(--fd);font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--yn);font-size:13.5px">'+title+'</b></div>';
-  const baganHtml=secHead('Bagan Pertandingan &mdash; Urut Hari Pelaksanaan &amp; Lapangan')+
-    '<div class="tiny" style="margin-top:6px;color:#64748b">Disusun otomatis dari Penjadwalan panitia: hari pelaksanaan &rarr; lapangan &rarr; jam bertanding. Klik <b>&#9878; Lihat Bagan</b> untuk membuka bagan lengkap nomor terkait.</div>'+
-    clubBaganRundownHtml(e);
-  const medalHtml=secHead('Klasemen Medali per Kelas &mdash; Merengking Otomatis')+
-    '<div class="tiny" style="margin-top:6px;color:#64748b">Peringkat dihitung langsung dari hasil yang disahkan panitia. Per nomor kelas diberikan: <b>1 Emas, 1 Perak, 2 Perunggu</b> (Emas&ndash;Perak&ndash;Perunggu&ndash;Perunggu). Kelas <b>Pemula</b> hanya <b>Emas &amp; Perak</b>.</div>'+
-    '<div class="frm-grid" style="margin-top:10px">'+
-    CAT_DEFS.map(c=>{
-      const pemula=c.id==='pemula';
-      return '<div><div style="font-weight:700;color:var(--navy);margin-bottom:6px">'+U.esc(c.name)+' <span class="tiny" style="font-weight:400;color:#64748b">'+(pemula?'(Emas &amp; Perak saja)':'(Emas, Perak, Perunggu, Perunggu)')+'</span></div>'+catMedalRankHtml(e,c.id,clubId,pemula)+'</div>';
-    }).join('')+'</div>';
-  return '<div class="yr-mysec">'+baganHtml+medalHtml+'</div>';
-}
 /* Modal bagan kontingen: susunan mengikuti pengaturan admin kejuaraan & super admin,
    jadwal (hari, jam, lapangan) dari Penjadwalan panitia */
 function clubBracketModal(brId){
@@ -6840,8 +6641,7 @@ function clubBracketModal(brId){
       (ar?' &#8226; &#128205; '+U.esc(ar.name):'')+(s.roundName?' &#8226; '+U.esc(s.roundName):'')+' &#8226; '+statusBadge(q?q.status:(s.status||'Menunggu'))+'</div>';
   }).join(''):'<div class="tiny">Jadwal (hari &amp; lapangan) belum diatur panitia — akan mengikuti pengaturan admin kejuaraan / super admin.</div>';
   openModal({ title:'Bagan '+(num.code||'')+' '+(num.name||'')+(b.groupLabel?' — '+b.groupLabel:''), size:'xl',
-    body:'<div class="tiny" style="margin-bottom:8px">'+(b.status==='locked'?'Bagan dikunci panitia — susunan peserta mengikuti pengaturan admin kejuaraan &amp; super admin.':'Bagan masih draft — susunan dapat berubah mengikuti pengaturan admin kejuaraan &amp; super admin.')+
-      (b.pairing==='balanced'?' <b>&#9878; Lawan dipasangkan seimbang</b>: sabuk/geup, berat &le;3kg, tinggi &le;3cm, umur &le;2 tahun.':'')+'</div>'+
+    body:'<div class="tiny" style="margin-bottom:8px">'+(b.status==='locked'?'Bagan dikunci panitia — susunan peserta mengikuti pengaturan admin kejuaraan &amp; super admin.':'Bagan masih draft — susunan dapat berubah mengikuti pengaturan admin kejuaraan &amp; super admin.')+'</div>'+
       '<div id="brkTree">'+renderBracketTreeHTML(brId)+'</div>'+
       '<hr class="sep"><b style="color:var(--navy)">&#128197; Jadwal Pertandingan &mdash; hari &amp; lapangan sesuai pengaturan admin</b><div style="margin-top:6px">'+schedHtml+'</div>',
     footer:'<button class="btn ghost" onclick="this.closest(\'.overlay\').remove()">Tutup</button>'});
