@@ -165,12 +165,14 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13px;min-width:600px}
 .brk-match{background:#fff;border:1.6px solid #ccd6e6;border-radius:10px;overflow:hidden;position:relative}
 .brk-match.final{border-color:var(--gold);box-shadow:0 3px 14px rgba(212,175,55,.3)}
 .brk-match.bye{opacity:.75}
-.brk-team{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:12.5px;border-bottom:1px solid #eef1f7}
+.brk-team{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:12.5px;border-bottom:1px solid #eef1f7}
 .brk-team:last-child{border-bottom:none}
-.brk-team.red{background:#fff5f5}.brk-team.blue{background:#f2f7ff}
+.brk-team.red{background:#fff5f5;border-left:4px solid #d64545}.brk-team.blue{background:#f2f7ff;border-left:4px solid #2f6fd6}
 .brk-team.win{font-weight:700}
 .brk-team .seed{background:var(--navy);color:#fff;border-radius:5px;font-size:10px;min-width:18px;text-align:center;padding:1px 4px}
-.brk-team .club{color:var(--muted);font-size:11px;margin-left:auto}
+.brk-team .who{display:flex;flex-direction:column;min-width:0;flex:1;line-height:1.25}
+.brk-team .who-name{font-weight:700;color:var(--navy);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brk-team .who-club{font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .brk-meta{background:#f6f8fc;font-size:10.5px;color:var(--muted);padding:3px 10px;display:flex;justify-content:space-between}
 .brk-team .res{margin-left:auto;font-weight:800;color:var(--navy)}
 .brk-single{background:#fff;border:1.6px dashed var(--gold);border-radius:10px;padding:12px;text-align:center;font-size:12.5px}
@@ -3198,7 +3200,7 @@ function kyNumberForm(id){
   if(!ev) return;
   formModal({
     title:(k?'Edit':'Tambah')+' Nomor Kyorugi — '+ev.name, size:'wide',
-    values:k||{category:'pemula', gender:'L', classMode:'tolerance', active:true, maxParticipants:8, beltMin:'any', thirdPlace:'match'},
+    values:k||{category:'pemula', gender:'L', classMode:'tolerance', active:true, maxParticipants:8, beltMin:'any'},
     fields:[
       {key:'code', label:'Kode Pertandingan', required:true, hint:'contoh: PEM-A, SP-12'},
       {key:'name', label:'Nama Kelas / Nomor', required:true, hint:'contoh: Pemula Putra A, Junior Putri -52kg'},
@@ -3214,12 +3216,10 @@ function kyNumberForm(id){
       {key:'minHeight', label:'Tinggi Minimal (cm) — opsional', type:'number', showIf:'fixed'},
       {key:'maxHeight', label:'Tinggi Maksimal (cm) — opsional', type:'number', showIf:'fixed'},
       {key:'beltMin', label:'Sabuk Minimal Peserta', type:'select', options:[{value:'any',label:'Semua sabuk'}].concat(BELT_DEFS.map((b,i)=>({value:String(i),label:'Minimal '+b})))},
-      {key:'maxParticipants', label:'Batas Peserta per Bagan', type:'number', min:2, max:64},
-      {key:'thirdPlace', label:'Penentuan Juara Ketiga (berlaku kelas Pemula)', type:'select', options:[
-        {value:'match',label:'Perebutan Juara 3 — pemenang dapat Perunggu'},
-        {value:'both',label:'Dua kalah semifinal langsung Perunggu'},
-        {value:'none',label:'Tanpa juara 3'}],
-        hint:'Kelas Prestasi/Profesional & Semi Prestasi OTOMATIS tanpa perebutan juara 3: dua kalah semifinal langsung mendapat Perunggu (Juara 3 & Juara 3 Bersama) — 1 Emas, 1 Perak, 2 Perunggu per nomor.'},
+      {key:'maxParticipants', label:'Batas Peserta per Bagan', type:'number', min:2, max:64,
+        hint:'Kelas Prestasi/Profesional: TANPA batas peserta — pengaturan ini diabaikan untuk kelas prestasi.'},
+      {key:'thirdInfo', label:'Skema Medali', readonly:true, full:true, default:'Prestasi/Profesional & Semi Prestasi: 1 Emas, 1 Perak, 2 Perunggu (Juara 3 & Juara 3 Bersama). Pemula: final langsung per partai — pemenang Emas, yang kalah Perak. Perebutan Juara 3 dihapus.',
+        hint:'Perebutan Juara 3 telah dihapus dari sistem.'},
       {key:'active', label:'Aktifkan Kelas', type:'checkbox'}
     ],
     submitText:'Simpan',
@@ -3227,7 +3227,7 @@ function kyNumberForm(id){
       const data={eventId:ev.id, code:v.code, name:v.name, category:v.category, gender:v.gender, ageGroupId:v.ageGroupId,
         classMode:v.classMode, minWeight:v.minWeight===''?null:+v.minWeight, maxWeight:v.maxWeight===''?null:+v.maxWeight,
         minHeight:v.minHeight===''?null:+v.minHeight, maxHeight:v.maxHeight===''?null:+v.maxHeight,
-        beltMin:v.beltMin, maxParticipants:+v.maxParticipants||8, thirdPlace:v.thirdPlace, active:!!v.active};
+        beltMin:v.beltMin, maxParticipants:+v.maxParticipants||8, active:!!v.active};
       if(k){ DB.update('kyorugi_match_numbers',k.id,data); logAudit('UPDATE','kyorugi_match_number',k.id,'Edit '+v.code); toast('Nomor diperbarui','ok'); }
       else { const nk=DB.insert('kyorugi_match_numbers',data); logAudit('CREATE','kyorugi_match_number',nk.id,'Tambah '+v.code); toast('Nomor ditambahkan','ok'); }
       DB.save(); renderRoute(); return null;
@@ -3263,7 +3263,7 @@ function kyImportCSV(){
           classMode:category==='prestasi'?'fixed':'tolerance',
           minWeight:r[gi('berat_min')]!==undefined&&r[gi('berat_min')]!==''?+r[gi('berat_min')]:null,
           maxWeight:r[gi('berat_maks')]!==undefined&&r[gi('berat_maks')]!==''?+r[gi('berat_maks')]:null,
-          minHeight:null, maxHeight:null, beltMin:'any', maxParticipants:8, thirdPlace:'match', active:true
+          minHeight:null, maxHeight:null, beltMin:'any', maxParticipants:8, active:true
         });
         ok++;
       }
@@ -3525,7 +3525,7 @@ function clubEntryWizard(){
       const prevN=athleteEntryCountIn(ev.id, ath.id);
       if(prevN>=1&&!athletePortalApproved(clubId, ev.id, ath.id)) return 'Atlet ini sudah terdaftar di '+prevN+' nomor pada kejuaraan ini dan belum diizinkan multi nomor. Ajukan "Minta Izin per Atlet" pada banner di atas — izin bersifat per atlet, bukan per kontingen.';
       const count=DB.live('participant_entries').filter(en=>en.matchNumberId===num.id).length;
-      if(count>=(num.maxParticipants||64)) return 'Nomor ini sudah penuh (maks '+(num.maxParticipants||64)+' peserta)';
+      if(num.category!=='prestasi'&&count>=(num.maxParticipants||64)) return 'Nomor ini sudah penuh (maks '+(num.maxParticipants||64)+' peserta)';
       const err=validateEntry(ath, num);
       if(err) return err;
       const entry=DB.insert('participant_entries', {
@@ -3614,7 +3614,7 @@ function seedOrder(size){
 
 /* Membangun bagan eliminasi tunggal dengan bye & unggulan.
    participants: [{id, seed(optional number)}]
-   opts: {shuffle:true|false, thirdPlace:'match'|'both'|'none'}
+   opts: {shuffle:true|false, firstRound:[[redId,blueId],...], flatFinals:true|false}
    return: {size, matches:[{round,pos,redId,blueId,autoWinner,isBronze,bronzeFeeders,nextRound,nextPos,nextSlot}], finalRound, singleId} */
 function buildElimBracket(participants, opts){
   opts=opts||{};
@@ -3664,13 +3664,8 @@ function buildElimBracket(participants, opts){
     if(nm){ m.nextRound=nm.round; m.nextPos=nm.pos; m.nextSlot=(m.pos%2===0)?'red':'blue'; }
   });
   const finalRound=round-1;
-  if(opts.thirdPlace==='match'&&size>=4){
-    const semis=matches.filter(m=>m.round===finalRound-1);
-    if(semis.length===2){
-      matches.push({round:finalRound+1, pos:1, redId:null, blueId:null, isBronze:true,
-        bronzeFeeders:[{round:semis[0].round,pos:semis[0].pos},{round:semis[1].round,pos:semis[1].pos}]});
-    }
-  }
+  /* Perebutan Juara 3 telah dihapus — perunggu kelas Prestasi/Semi diberikan
+     langsung ke dua kalah semifinal saat final disahkan (awardMatchMedals). */
   return {size, matches, finalRound, singleId:null};
 }
 
@@ -3739,16 +3734,21 @@ function athleteProfilesFor(entries, ev){
   });
 }
 
-/* Nama babak sesuai ukuran bagan dan gaya penamaan */
+/* Nama babak sesuai ukuran bagan dan gaya penamaan.
+   Prestasi/Profesional: Penyisihan → Semifinal → Final.
+   Semiprestasi: bagan 4 peserta — Semifinal → Final.
+   Pemula: setiap partai = Final langsung. */
 function roundNames(size, style){
-  if(style==='pemula') return ['Final'];  /* pemula: setiap partai = final langsung */
-  const names=[]; const rounds=Math.round(Math.log2(size));
+  if(style==='pemula') return ['Final'];
+  const names=[]; const rounds=Math.round(Math.log2(Math.max(2,size)));
   for(let i=1;i<=rounds;i++){
     const fromEnd=rounds-i;
     if(fromEnd===0) names.push('Final');
-    else if(fromEnd===1) names.push(style==='pemula'?'Eliminasi Menuju Final':'Semifinal');
-    else if(fromEnd===2) names.push(style==='pemula'?('Eliminasi '+(rounds-2)):'Perempat Final');
-    else names.push(style==='pemula'?('Eliminasi '+(rounds-fromEnd)):('Penyisihan '+(fromEnd-2)));
+    else if(fromEnd===1) names.push('Semifinal');
+    else if(style==='prestasi') names.push('Penyisihan'+(rounds-fromEnd>1?' '+(rounds-fromEnd):''));
+    else if(style==='semi') names.push('Penyisihan '+(rounds-fromEnd));
+    else if(fromEnd===2) names.push('Perempat Final');
+    else names.push('Penyisihan '+(fromEnd-2));
   }
   return names;
 }
@@ -3869,10 +3869,10 @@ function generateBracketFlow(numId){
 function doGenerate(numId, silent){
   const num=getNumber(numId);
   const ev=DB.get('events',num.eventId);
-  /* Kelas Prestasi/Profesional & Semi Prestasi: TANPA perebutan juara 3 — dua kalah
-     semifinal langsung mendapat Perunggu (Juara 3 & Juara 3 Bersama).
-     Perebutan juara 3 hanya dipakai kelas Pemula (mengikuti pengaturan nomor). */
-  const effTpm=catTwoBronzes(num)?'both':(num.thirdPlace||'match');
+  /* Perebutan juara 3 telah DIHAPUS: kelas Prestasi/Profesional & Semi Prestasi
+     langsung memberi Perunggu ke dua kalah semifinal (Juara 3 & Juara 3 Bersama).
+     Kelas Pemula memakai final langsung per partai (Emas/Perak, tanpa perunggu). */
+  const effTpm=catTwoBronzes(num)?'both':'none';
   const old=bracketsOf(numId);
   old.forEach(b=>{
     bracketMatches(b.id).forEach(m=>DB.hardRemove('bracket_matches',m.id));
@@ -3884,6 +3884,7 @@ function doGenerate(numId, silent){
   const history=[{at:U.nowISO(), by:S.user.name, action:'generate', detail:'Generate bagan oleh '+S.user.name}];
   const style=num.category==='pemula'?'pemula':(num.category==='semi'?'semi':'prestasi');
   const newBrackets=[];
+  let bagNo=0;   /* penomoran bagan berurutan (Kelompok 1, Kelompok 2, ...) */
   if(verified.length===0){
     if(!silent) toast('Tidak ada peserta terverifikasi pada nomor ini','warn');
     return;
@@ -3898,31 +3899,36 @@ function doGenerate(numId, silent){
     // review list: atlet yang tidak memenuhi (data tidak lengkap)
     const reviewIds=res.review.map(r=>r.entry.entry.id);
     const balanced=num.category==='pemula'||num.category==='semi';
-    res.groups.forEach((g,i)=>{
-      const label='Kelompok '+(i+1);
-      let firstRound=null;
-      if(balanced){
-        const bp=balancedPairsFor(athleteProfilesFor(g.entries.map(e=>e.entry), ev), num.category==='pemula');
-        if(bp) firstRound=bp.firstRound;
-      }
-      const br=buildElimBracket(g.entries.map(e=>({id:e.entry.id, seed:e.entry.seed})),
-        {thirdPlace:effTpm, firstRound, flatFinals:num.category==='pemula'});
-      const rowTpm=num.category==='pemula'?'none':effTpm;
-      const row=DB.insert('brackets', {eventId:num.eventId, matchNumberId:numId, groupLabel:label,
-        size:br.size, style, status:'draft', thirdPlaceMode:rowTpm,
-        pairing:firstRound?'balanced':'',
-        weightRange:g.minW+'-'+g.maxW, heightRange:g.minH+'-'+g.maxH, history:history.slice(), generatedAt:U.nowISO(), byName:S.user.name});
-      persistMatches(row.id, br, style);
-      if(br.singleId) DB.update('brackets', row.id, {singleEntryId:br.singleId, size:1});
-      if(num.category==='pemula'){
-        /* partai bye pada final langsung = GLADIATOR: tanpa medali otomatis.
-           Panitia mencarikan lawan secara manual (Pilih Lawan Gladiator) —
-           pemenang partai gladiator mendapat Emas, yang kalah Perak. */
-        const byes=bracketMatches(row.id).filter(m=>m.autoWinner&&!m.blueId&&m.redId);
-        byes.forEach(m=>DB.update('bracket_matches',m.id,{autoWinner:null,winnerId:null,status:'pending',gladiator:true}));
-        if(byes.length) logAudit('UPDATE','bracket',row.id,byes.length+' partai bye — menunggu lawan gladiator (diisi manual panitia)');
-      }
-      newBrackets.push(row);
+    const bagCap=num.category==='semi'?4:null;   /* semiprestasi: setiap bagan 4 peserta */
+    res.groups.forEach(g=>{
+      const lists=bagCap?chunkList(g.entries.map(e=>e.entry),bagCap):[g.entries.map(e=>e.entry)];
+      lists.forEach(entries=>{
+        bagNo++;
+        const label='Kelompok '+bagNo;
+        let firstRound=null;
+        if(balanced){
+          const bp=balancedPairsFor(athleteProfilesFor(entries, ev), num.category==='pemula');
+          if(bp) firstRound=bp.firstRound;
+        }
+        const br=buildElimBracket(entries.map(en=>({id:en.id, seed:en.seed})),
+          {firstRound, flatFinals:num.category==='pemula'});
+        const rowTpm=num.category==='pemula'?'none':effTpm;
+        const row=DB.insert('brackets', {eventId:num.eventId, matchNumberId:numId, groupLabel:label,
+          size:br.size, style, status:'draft', thirdPlaceMode:rowTpm,
+          pairing:firstRound?'balanced':'',
+          weightRange:g.minW+'-'+g.maxW, heightRange:g.minH+'-'+g.maxH, history:history.slice(), generatedAt:U.nowISO(), byName:S.user.name});
+        persistMatches(row.id, br, style);
+        if(br.singleId) DB.update('brackets', row.id, {singleEntryId:br.singleId, size:1});
+        if(num.category==='pemula'){
+          /* partai bye pada final langsung = GLADIATOR: tanpa medali otomatis.
+             Panitia mencarikan lawan secara manual (Pilih Lawan Gladiator) —
+             pemenang partai gladiator mendapat Emas, yang kalah Perak. */
+          const byes=bracketMatches(row.id).filter(m=>m.autoWinner&&!m.blueId&&m.redId);
+          byes.forEach(m=>DB.update('bracket_matches',m.id,{autoWinner:null,winnerId:null,status:'pending',gladiator:true}));
+          if(byes.length) logAudit('UPDATE','bracket',row.id,byes.length+' partai bye — menunggu lawan gladiator (diisi manual panitia)');
+        }
+        newBrackets.push(row);
+      });
     });
     // simpan review
     if(reviewIds.length){
@@ -3947,30 +3953,36 @@ function doGenerate(numId, silent){
       else outRange.push({entry:en, weight:w});
     });
     const reviewIds=outRange.map(r=>r.entry.id);
-    let firstRound=null; let lastSize=0;
+    let lastSize=0;
     if(inRange.length){
-      if(num.category==='pemula'||num.category==='semi'){
-        const bp=balancedPairsFor(athleteProfilesFor(inRange.map(r=>r.entry), ev), num.category==='pemula');
-        if(bp) firstRound=bp.firstRound;
-      }
-      const br=buildElimBracket(inRange.map(r=>({id:r.entry.id, seed:r.entry.seed})), {thirdPlace:effTpm, firstRound, flatFinals:num.category==='pemula'});
-      lastSize=br.size;
-      const rowTpm=num.category==='pemula'?'none':effTpm;
-      const row=DB.insert('brackets', {eventId:num.eventId, matchNumberId:numId, groupLabel:'Utama',
-        size:br.size, style, status:'draft', thirdPlaceMode:rowTpm,
-        pairing:firstRound?'balanced':'',
-        weightRange:num.minWeight!==null?num.minWeight+'-'+(num.maxWeight===null?'&infin;':num.maxWeight):'',
-        heightRange:'', history:history.slice(), generatedAt:U.nowISO(), byName:S.user.name});
-      persistMatches(row.id, br, style);
-      if(num.category==='pemula'){
-        /* partai bye pada final langsung = GLADIATOR: tanpa medali otomatis.
-           Panitia mencarikan lawan secara manual (Pilih Lawan Gladiator) —
-           pemenang partai gladiator mendapat Emas, yang kalah Perak. */
-        const byes=bracketMatches(row.id).filter(m=>m.autoWinner&&!m.blueId&&m.redId);
-        byes.forEach(m=>DB.update('bracket_matches',m.id,{autoWinner:null,winnerId:null,status:'pending',gladiator:true}));
-        if(byes.length) logAudit('UPDATE','bracket',row.id,byes.length+' partai bye — menunggu lawan gladiator (diisi manual panitia)');
-      }
-      newBrackets.push(row);
+      /* semiprestasi: setiap bagan 4 peserta (Semifinal → Final); prestasi/pemula satu bagan */
+      const lists=num.category==='semi'?chunkList(inRange.map(r=>r.entry),4):[inRange.map(r=>r.entry)];
+      lists.forEach(entries=>{
+        let firstRound=null;
+        if(num.category==='pemula'||num.category==='semi'){
+          const bp=balancedPairsFor(athleteProfilesFor(entries, ev), num.category==='pemula');
+          if(bp) firstRound=bp.firstRound;
+        }
+        const br=buildElimBracket(entries.map(en=>({id:en.id, seed:en.seed})), {firstRound, flatFinals:num.category==='pemula'});
+        lastSize=br.size;
+        bagNo++;
+        const rowTpm=num.category==='pemula'?'none':effTpm;
+        const row=DB.insert('brackets', {eventId:num.eventId, matchNumberId:numId, groupLabel:'Kelompok '+bagNo,
+          size:br.size, style, status:'draft', thirdPlaceMode:rowTpm,
+          pairing:firstRound?'balanced':'',
+          weightRange:num.minWeight!==null?num.minWeight+'-'+(num.maxWeight===null?'&infin;':num.maxWeight):'',
+          heightRange:'', history:history.slice(), generatedAt:U.nowISO(), byName:S.user.name});
+        persistMatches(row.id, br, style);
+        if(num.category==='pemula'){
+          /* partai bye pada final langsung = GLADIATOR: tanpa medali otomatis.
+             Panitia mencarikan lawan secara manual (Pilih Lawan Gladiator) —
+             pemenang partai gladiator mendapat Emas, yang kalah Perak. */
+          const byes=bracketMatches(row.id).filter(m=>m.autoWinner&&!m.blueId&&m.redId);
+          byes.forEach(m=>DB.update('bracket_matches',m.id,{autoWinner:null,winnerId:null,status:'pending',gladiator:true}));
+          if(byes.length) logAudit('UPDATE','bracket',row.id,byes.length+' partai bye — menunggu lawan gladiator (diisi manual panitia)');
+        }
+        newBrackets.push(row);
+      });
     }
     if(reviewIds.length){
       DB.insert('documents', {type:'bracket_review', eventId:num.eventId, matchNumberId:numId, reviewIds,
@@ -3988,6 +4000,11 @@ function doGenerate(numId, silent){
   renderRoute();
 }
 function br_sizeLabel(n){ let s=1; while(s<n) s*=2; return s; }
+/* Potong daftar peserta menjadi beberapa bagan berukuran maksimal n
+   (semiprestasi: setiap bagan terdiri 4 peserta — Semifinal → Final) */
+function chunkList(arr, n){
+  const out=[]; for(let i=0;i<(arr||[]).length;i+=n) out.push(arr.slice(i,i+n)); return out;
+}
 function persistMatches(bracketId, br, style){
   const ids=[];
   br.matches.forEach(m=>{
@@ -4056,8 +4073,8 @@ function renderBracketTreeHTML(brId){
       const red=m.redId?entryLabel(m.redId):null, blue=m.blueId?entryLabel(m.blueId):null;
       html+='<div class="brk-match '+(r===finalRound?'final ':'')+(m.status==='bye'?'bye':'')+'" data-bmatch="'+m.id+'">'+
         '<div class="brk-meta"><span>#'+(r+1)+'.'+(m.pos+1)+'</span><span>'+statusBadge(m.status)+'</span></div>'+
-        teamRow('red', red, m)+
         teamRow('blue', blue, m)+
+        teamRow('red', red, m)+
         (m.gladiator&&!m.blueId?'<div class="tiny" style="padding:4px 8px;color:#b45309;background:#fffbeb;border-radius:6px">&#9878; Gladiator — lawan ditentukan manual oleh panitia</div>':'')+
         '</div>';
     });
@@ -4078,13 +4095,11 @@ function renderBracketTreeHTML(brId){
   return html+'</div>';
 }
 function teamRow(side, p, m){
-  if(!p) return '<div class="brk-team '+side+'"><span class="seed">BYE</span> Menunggu peserta</div>';
-  const win=m.winnerId&&(m.winnerId===p.name?p===p:true)&&false; // placeholder
+  if(!p) return '<div class="brk-team '+side+'"><span class="seed">BYE</span> <span>Menunggu peserta</span></div>';
   const isWin=m.winnerId&&((side==='red'&&m.redId===m.winnerId)||(side==='blue'&&m.blueId===m.winnerId));
   return '<div class="brk-team '+side+(isWin?' win':'')+'">'+
     (p.seed?'<span class="seed">'+p.seed+'</span>':'')+
-    '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+U.esc(p.name)+'</span>'+
-    '<span class="club">'+U.esc(p.club)+'</span></div>';
+    '<span class="who"><span class="who-name">'+U.esc(p.name)+'</span><span class="who-club">'+U.esc(p.club)+'</span></span></div>';
 }
 function bindBracketMatchClicks(brId){
   const area=document.getElementById('brkTree');
@@ -4738,8 +4753,8 @@ function matchActionModal(matchId){
     infoItem('Babak', roundName(b.size, b.style, m.round, m.isBronze))+
     infoItem('Lapangan', sch?(DB.get('competition_arenas',sch.arenaId)||{}).name:'-')+
     infoItem('Jadwal', sch?(U.dayName(sch.date)+', '+U.fmtDate(sch.date)+' '+sch.time):'-')+
-    infoItem('Merah', red?red.name+' ('+red.club+')':'-')+
-    infoItem('Biru', blue?blue.name+' ('+blue.club+')':'-')+
+    infoItem('Biru (atas)', blue?blue.name+' ('+blue.club+')':'-')+
+    infoItem('Merah (bawah)', red?red.name+' ('+red.club+')':'-')+
     infoItem('Status', m.status)+
     infoItem('Pemenang', m.winnerId?entryLabel(m.winnerId).name:'-')+
     '</div>';
@@ -4788,10 +4803,10 @@ function resultFormModal(matchId){
     values:existing?{redScore:existing.redScore, blueScore:existing.blueScore, winner:existing.winnerId, note:existing.note}:{winner:''},
     fields:[
       {key:'winner', label:'Pemenang', type:'select', required:true, full:true, options:[
-        {value:m.redId, label:'MERAH — '+red.name+' ('+red.club+')'},
-        {value:m.blueId, label:'BIRU — '+blue.name+' ('+blue.club+')'}]},
-      {key:'redScore', label:'Skor Merah', type:'number', min:0, required:true},
-      {key:'blueScore', label:'Skor Biru', type:'number', min:0, required:true},
+        {value:m.blueId, label:'BIRU (atas) — '+blue.name+' ('+blue.club+')'},
+        {value:m.redId, label:'MERAH (bawah) — '+red.name+' ('+red.club+')'}]},
+      {key:'blueScore', label:'Skor Biru (atas)', type:'number', min:0, required:true},
+      {key:'redScore', label:'Skor Merah (bawah)', type:'number', min:0, required:true},
       {key:'note', label:'Catatan Pertandingan', type:'textarea', full:true, rows:2, hint:'contoh: menang poin, kemenangan mutlak, diskualifikasi'}
     ],
     submitText:'Simpan Hasil',
@@ -4837,24 +4852,10 @@ function doRatify(res, m){
       DB.update('bracket_matches', nm.id, patch);
     }
   }
-  // propagasi kalah ke perebutan juara 3
-  const bronze=DB.live('bracket_matches').find(x=>x.bracketId===m.bracketId&&x.isBronze);
-  if(bronze&&bronze.bronzeFeeders){
-    const feeds=bronze.bronzeFeeders.some(f=>f.round===m.round&&f.pos===m.pos);
-    if(feeds){
-      const loser=res.winnerId===m.redId?m.blueId:m.redId;
-      const slot=bronze.redId===null?'redId':'blueId';
-      DB.update('bracket_matches', bronze.id, {[slot]:loser});
-    }
-  }
   // medali
   const finalRound=finalRoundOf(b);
   if(!m.isBronze&&m.round===finalRound){
     awardMatchMedals(b, num, res.winnerId, res.winnerId===m.redId?m.blueId:m.redId, m.id);
-  }
-  if(m.isBronze&&res.ratified){
-    // perebutan juara 3 selesai — pemenang juara 3, yang kalah juara 3 bersama (perunggu)
-    awardBronze(b, num, res.winnerId, m);
   }
   DB.save();
   logAudit('RATIFY','match_result',res.id,'Sahkan hasil '+(num?num.code:'')+' — pemenang '+entryLabel(res.winnerId).name);
@@ -4894,17 +4895,9 @@ function awardMatchMedals(b, num, winnerEntryId, loserEntryId, srcMatchId){
   }
 }
 /* Kelas Prestasi/Profesional & Semi Prestasi: juara 3 DAN juara 3 bersama
-   keduanya mendapat medali Perunggu (1 Emas, 1 Perak, 2 Perunggu per nomor). */
+   keduanya mendapat medali Perunggu (1 Emas, 1 Perak, 2 Perunggu per nomor).
+   Perebutan Juara 3 dihapus — perunggu diberikan langsung saat final disahkan. */
 function catTwoBronzes(num){ return !!(num&&(num.category==='prestasi'||num.category==='semi')); }
-function awardBronze(b, num, winnerEntryId, bronzeMatch){
-  DB.live('medals').filter(md=>md.matchNumberId===b.matchNumberId&&md.place===3).forEach(md=>DB.hardRemove('medals',md.id));
-  const md=medalBase(winnerEntryId,3,b,num,null); if(md) DB.insert('medals',md);
-  /* juara 3 bersama: kalah perebutan juara 3 juga mendapat perunggu (kelas prestasi & semiprestasi) */
-  const loser=bronzeMatch?(winnerEntryId===bronzeMatch.redId?bronzeMatch.blueId:bronzeMatch.redId):null;
-  if(catTwoBronzes(num)&&loser){
-    const md2=medalBase(loser,3,b,num,null); if(md2) DB.insert('medals',md2);
-  }
-}
 function awardSingleEntry(b, num, entryId){
   DB.live('medals').filter(md=>md.matchNumberId===b.matchNumberId).forEach(md=>DB.hardRemove('medals',md.id));
   const md=medalBase(entryId,1,b,num,null); if(md) DB.insert('medals',md);
@@ -6180,10 +6173,12 @@ function generateBracketPDF(ev, o){
           const p=entryLabel(entryId);
           const win=res&&res.winnerId===entryId;
           return '<div style="display:flex;border:1px solid '+(win?'#d4af37':'#8aa0c0')+';border-radius:4px;margin:2px 0;overflow:hidden">'+
-            '<div style="flex:1;padding:4px 6px;font-size:11.5px;background:'+(side==='red'?'#fdf0f0':'#f0f5ff')+';'+(win?'font-weight:800':'')+'">'+U.esc(p.name)+'<span style="color:#64748b"> &bull; '+U.esc(p.club)+'</span></div>'+
-            '<div style="width:34px;text-align:center;padding:4px 2px;font-weight:800;font-size:12px;background:#f4f6fb">'+(res?(side==='red'?res.redScore:res.blueScore):'&nbsp;')+'</div></div>';
+            '<div style="flex:1;padding:4px 6px;background:'+(side==='blue'?'#f0f5ff':'#fdf0f0')+';'+(win?'font-weight:800':'')+'">'+
+            '<div style="font-size:11.5px;color:#0b2447">'+U.esc(p.name)+'</div>'+
+            '<div style="font-size:9.5px;color:#64748b">'+U.esc(p.club)+'</div></div>'+
+            '<div style="width:34px;text-align:center;padding:4px 2px;font-weight:800;font-size:12px;background:#f4f6fb">'+(res?(side==='blue'?res.blueScore:res.redScore):'&nbsp;')+'</div></div>';
         };
-        body+='<div style="margin-bottom:6px">'+cell(m.redId,'red')+cell(m.blueId,'blue')+
+        body+='<div style="margin-bottom:6px">'+cell(m.blueId,'blue')+cell(m.redId,'red')+
           '<div style="font-size:9.5px;color:#8fa2bd;display:flex;justify-content:space-between"><span>#'+(r+1)+'.'+(m.pos+1)+(m.status==='bye'?' &bull; BYE':'')+'</span><span>'+(sch?U.esc(sch.time+' '+(DB.get('competition_arenas',sch.arenaId)||{}).name||''):'')+'</span></div></div>';
       });
       body+='</div>';
@@ -7032,7 +7027,7 @@ function clubJoinAthleteWizard(ev){
         const dupE=isNew?null:DB.live('participant_entries').find(en=>en.eventId===ev.id&&en.athleteId===ath.id&&en.matchNumberId===num.id);
         if(dupE) return ath.name+' sudah terdaftar di nomor '+num.code;
         const cnt=DB.live('participant_entries').filter(en=>en.matchNumberId===num.id).length;
-        if(cnt>=(num.maxParticipants||64)) return 'Nomor '+num.code+' sudah penuh (maks '+(num.maxParticipants||64)+' peserta)';
+        if(num.category!=='prestasi'&&cnt>=(num.maxParticipants||64)) return 'Nomor '+num.code+' sudah penuh (maks '+(num.maxParticipants||64)+' peserta)';
         const err=validateEntryBase(ath, num);
         if(err) return ath.name+' — nomor '+num.code+': '+err;
         codes.push(num.code);
